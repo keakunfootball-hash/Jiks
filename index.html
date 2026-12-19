@@ -1,0 +1,308 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<title>Cerita Suara</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#FBFAF7">
+<style>
+:root{--bg:#FBFAF7;--sf:#F1EEE6;--rs:#fff;--bd:#DDD8CB;--bi:#7A7466;--tx:#1D1B16;--mu:#5C574B;--ac:#0A7463;--as:#E6F5F0;--dg:#B42318;--ds:#FDE8E6;--ws:#FCEFD2;--wn:#8A5A00}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:16px/24px 'Plus Jakarta Sans',Inter,system-ui,sans-serif;padding-bottom:calc(88px + env(safe-area-inset-bottom,0px))}
+header{position:sticky;top:0;z-index:5;display:flex;justify-content:space-between;align-items:center;min-height:56px;padding:env(safe-area-inset-top,0) 16px 0;background:var(--bg);border-bottom:1px solid var(--bd)}
+header b{font-size:18px}header small{display:block;color:var(--mu);font-size:12px;line-height:16px}
+main{max-width:480px;margin:0 auto;padding:16px}
+h1{font-size:26px;line-height:32px;margin:8px 0}h2{font-size:20px;line-height:28px;margin:0 0 8px}
+p{color:var(--mu);margin:8px 0}
+.card{display:block;background:var(--rs);border:1px solid var(--bd);border-radius:12px;padding:12px 16px;margin:12px 0}
+.sel{border:2px solid var(--ac);background:var(--as)}
+.err,.warn{border-radius:12px;padding:12px 16px;margin:12px 0}
+.err{background:var(--ds);color:var(--dg)}.warn{background:var(--ws);color:var(--wn)}
+button,.btn{display:flex;align-items:center;justify-content:center;min-height:48px;padding:0 16px;font:inherit;font-weight:700;border:0;border-radius:12px;background:var(--ac);color:#fff;cursor:pointer;text-decoration:none;width:100%}
+.sec{background:var(--rs);color:var(--tx);border:1px solid var(--bi)}
+button:disabled{opacity:.5}
+button:focus-visible,.btn:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid var(--ac);outline-offset:2px}
+textarea,input[type=password]{width:100%;font:inherit;color:var(--tx);background:var(--rs);border:1px solid var(--bi);border-radius:8px;padding:8px;margin-top:4px}
+#bar{position:fixed;left:0;right:0;bottom:0;padding:12px 16px calc(12px + env(safe-area-inset-bottom,0px));background:var(--bg);border-top:1px solid var(--bd)}
+#bar button{max-width:480px;margin:0 auto}
+video,audio{width:100%;border-radius:12px;margin-top:8px}
+progress{width:100%;height:16px;accent-color:var(--ac)}
+dialog{border:1px solid var(--bd);border-radius:12px;max-width:440px;width:calc(100% - 32px);color:var(--tx);background:var(--bg)}
+.row{display:flex;gap:8px;margin-top:12px}.row button{width:auto;flex:1}
+label{display:block}
+</style>
+</head>
+<body>
+<header><div><b>Cerita Suara</b><small id="steps"></small></div><button class="sec" style="width:auto;min-height:44px" onclick="$('kd').showModal();$('k1').value=K.stt||'';$('k2').value=K.llm||''">Kunci</button></header>
+<main id="main"></main>
+<div id="bar"></div>
+<dialog id="kd"><h2>Kunci API</h2>
+<p>Disimpan hanya di browser ini dan dikirim langsung ke penyedia. Jangan tempel kunci ke berkas atau repo.</p>
+<label>Transkripsi (OpenAI)<input id="k1" type="password" autocomplete="off"></label>
+<label style="margin-top:8px">Penulis adegan (Anthropic)<input id="k2" type="password" autocomplete="off"></label>
+<div class="row"><button onclick="saveK()">Simpan</button><button class="sec" onclick="delK()">Hapus</button><button class="sec" onclick="$('kd').close()">Tutup</button></div></dialog>
+<script>
+var $=id=>document.getElementById(id),W=1080,H=1920;
+var P={bg:'#FBFAF7',sf:'#F1EEE6',ink:'#1D1B16',ac:'#0A7463',as:'#E6F5F0',ws:'#FCEFD2',mu:'#5C574B'};
+var SHIRT=['#0A7463','#C2410C','#6D28D9'];
+var PL=['rumah','jalan','sekolah','warung'],MD=['senang','sedih','kaget'];
+var STEPS=['Tema','Suara','Subtitle','Adegan','Render','Hasil'];
+var S={step:1,buf:null,blob:null,fname:'',aurl:'',segs:[],scenes:[],tl:[],url:'',err:'',msg:'',busy:false,rec:null,fps:30,sfx:true,pal:0,text:'',note:'',ok:typeof VideoEncoder!=='undefined'&&typeof AudioEncoder!=='undefined'};
+var K={};try{K=JSON.parse(localStorage.getItem('k')||'{}')}catch(e){}
+var ACT=null;
+var esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+var mmss=s=>Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0');
+function saveK(){K={stt:$('k1').value.trim(),llm:$('k2').value.trim()};try{localStorage.setItem('k',JSON.stringify(K))}catch(e){}$('kd').close();view()}
+function delK(){K={};try{localStorage.removeItem('k')}catch(e){}$('k1').value=$('k2').value='';view()}
+function bar(label,fn,dis){ACT=fn;$('bar').innerHTML=label?'<button onclick="ACT()"'+(dis?' disabled':'')+'>'+label+'</button>':''}
+
+//#DRAW
+function box(c,x,y,w,h,r,f){c.fillStyle=f;c.beginPath();c.roundRect(x,y,w,h,r);c.fill();c.stroke()}
+function circ(c,x,y,r,f){c.fillStyle=f;c.beginPath();c.arc(x,y,r,0,7);c.fill();c.stroke()}
+function bg(c,p,t){
+ c.fillStyle=P.bg;c.fillRect(0,0,W,H);var gy=1250;
+ c.fillStyle=P.as;c.fillRect(0,0,W,gy);
+ if(p==='jalan'){
+  box(c,60,500,260,750,12,P.sf);box(c,380,350,300,900,12,P.ws);box(c,740,560,280,690,12,P.sf);
+  c.fillStyle='#4A463B';c.fillRect(0,gy,W,H-gy);c.fillStyle='#fff';
+  for(var i=0;i<7;i++)c.fillRect((((i-1)*260-t*260)%1820+1820)%1820-240,1400,140,22);
+ }else{
+  c.fillStyle=P.sf;c.fillRect(0,gy,W,H-gy);
+  if(p==='rumah'){box(c,140,260,300,360,20,P.ws);box(c,640,300,300,300,20,P.ws);box(c,760,720,240,530,14,P.sf);circ(c,960,1000,14,P.ac)}
+  if(p==='sekolah'){c.fillStyle=P.ink;c.fillRect(540,240,10,290);box(c,550,240,170,100,6,P.ac);box(c,100,520,880,730,16,P.ws);box(c,440,900,200,350,10,P.sf);box(c,170,640,180,160,10,P.as);box(c,730,640,180,160,10,P.as)}
+  if(p==='warung'){box(c,120,640,840,610,16,P.sf);for(var j=0;j<8;j++)box(c,120+j*105,520,105,150,0,j%2?'#fff':P.ac);box(c,200,780,240,160,10,P.ws);box(c,640,780,240,160,10,P.as);box(c,100,1090,880,160,10,P.ws)}
+ }
+}
+function chr(c,t,mood,talk){
+ var cx=W/2,bob=Math.sin(t*(talk?9:3))*(talk?26:14),y=bob;
+ c.fillStyle='rgba(29,27,22,.15)';c.beginPath();c.ellipse(cx,1330,190-bob/3,36,0,0,7);c.fill();
+ var sh=SHIRT[(S.pal||0)%3];box(c,cx-150,930+y,300,380,60,sh);
+ var arm=Math.sin(t*6)*(talk?.5:.15);
+ [-1,1].forEach(function(s){c.save();c.translate(cx+s*150,1010+y);c.rotate(-s*(.35+Math.abs(arm)));box(c,-20,0,40,200,20,sh);c.restore()});
+ circ(c,cx,790+y,170,'#fff');
+ var er=mood==='kaget'?26:16;
+ c.fillStyle=P.ink;c.beginPath();c.arc(cx-55,775+y,er,0,7);c.moveTo(cx+55+er,775+y);c.arc(cx+55,775+y,er,0,7);c.fill();
+ c.beginPath();
+ if(mood==='senang')c.arc(cx,825+y,42,.15*Math.PI,.85*Math.PI);
+ else if(mood==='sedih')c.arc(cx,880+y,42,1.15*Math.PI,1.85*Math.PI);
+ else c.arc(cx,850+y,24,0,7);
+ c.stroke();
+ if(mood==='sedih'){c.beginPath();c.moveTo(cx-95,730+y);c.lineTo(cx-30,745+y);c.moveTo(cx+95,730+y);c.lineTo(cx+30,745+y);c.stroke()}
+}
+function wrap(c,text,mw){var w=text.split(' '),L=[],cur='';w.forEach(function(x){var t=cur?cur+' '+x:x;if(c.measureText(t).width>mw&&cur){L.push(cur);cur=x}else cur=t});L.push(cur);return L}
+function draw(c,t,dur){
+ var T=S.tl,k=0;for(var i=0;i<T.length;i++)if(T[i].a<=t)k=i;var sc=T[k];
+ c.save();c.strokeStyle=P.ink;c.lineWidth=8;c.lineJoin='round';
+ bg(c,sc.place,t);
+ var pop=1+.06*Math.exp(-8*Math.max(0,t-sc.a));c.translate(W/2,1000);c.scale(pop,pop);c.translate(-W/2,-1000);
+ var seg=S.segs.find(function(s){return t>=s.start&&t<s.end});
+ chr(c,t,sc.mood,!!seg);c.restore();
+ c.fillStyle=P.ac;c.fillRect(0,0,W*Math.min(t/dur,1),14);
+ if(seg){
+  c.font="bold 64px 'Plus Jakarta Sans',system-ui,sans-serif";c.textAlign='center';c.textBaseline='middle';c.lineJoin='round';
+  var L=wrap(c,seg.text,W-200),y0=1600-(L.length-1)*42;
+  c.lineWidth=14;c.strokeStyle='#fff';c.fillStyle=P.ink;
+  L.forEach(function(l,i){c.strokeText(l,W/2,y0+i*84);c.fillText(l,W/2,y0+i*84)});
+ }
+}
+//#ENDDRAW
+
+//#PURE
+function validate(sc,n){
+ if(!Array.isArray(sc)||!sc.length)return 'scenes harus array tidak kosong';var nx=0;
+ for(var i=0;i<sc.length;i++){var s=sc[i];
+  if(!Number.isInteger(s.from)||!Number.isInteger(s.to))return 'adegan '+i+': from/to harus bilangan bulat';
+  if(s.from!==nx)return 'adegan '+i+': from harus '+nx+', bukan '+s.from;
+  if(s.to<s.from||s.to>=n)return 'adegan '+i+': to di luar rentang 0..'+(n-1);
+  if(typeof s.visual!=='string'||s.visual.length<5)return 'adegan '+i+': visual harus teks';
+  nx=s.to+1}
+ return nx===n?'':'adegan harus menutupi semua segmen sampai nomor '+(n-1);
+}
+function parseJ(t){return JSON.parse(t.replace(/^```(?:json)?\s*/i,'').replace(/\s*```\s*$/,'').trim())}
+
+function chunk(t,max){t=t.trim();if(t.length<=max)return[t];var m=Math.floor(t.length/2),best=-1;for(var d=0;d<m;d++){if(t[m-d]===' '){best=m-d;break}if(t[m+d]===' '){best=m+d;break}}if(best<1)return[t];return chunk(t.slice(0,best),max).concat(chunk(t.slice(best+1),max))}
+function pieces(text){var out=[];text.split(/(?<=[.!?…])\s+|\n+/).forEach(function(s){s=s.trim();if(s)chunk(s,70).forEach(function(p){out.push(p)})});return out}
+function align(buf,texts){
+ var sr=buf.sampleRate,d=buf.getChannelData(0),hop=Math.round(sr*.02),n=Math.floor(d.length/hop),rms=new Float32Array(n);
+ for(var i=0;i<n;i++){var s=0;for(var j=i*hop;j<(i+1)*hop;j++)s+=d[j]*d[j];rms[i]=Math.sqrt(s/hop)}
+ var srt=Array.prototype.slice.call(rms).sort(function(a,b){return a-b}),thr=Math.max(.003,srt[Math.floor(n*.95)]*.12);
+ var a=0,b=n-1;while(a<n&&rms[a]<thr)a++;while(b>a&&rms[b]<thr)b--;
+ var s0=a*.02,s1=(b+1)*.02;if(b<=a){s0=0;s1=buf.duration}
+ var P=[],i2=a;while(i2<=b){if(rms[i2]<thr){var k=i2;while(k<=b&&rms[k]<thr)k++;if((k-i2)*.02>=.25)P.push({a:i2*.02,b:k*.02});i2=k}else i2++}
+ var tot=texts.reduce(function(x,t){return x+t.length},0),acc=0,T=s1-s0,startNext=s0,segs=[];
+ for(var q=0;q<texts.length;q++){
+  var end=s1,nextStart=s1;
+  if(q<texts.length-1){
+   acc+=texts[q].length;var want=s0+T*acc/tot,best=null,bs=-1e9,from=startNext;
+   P.forEach(function(p){var c=(p.a+p.b)/2;if(c<=from+.6||Math.abs(c-want)>Math.max(2.5,T*.12))return;var sc=(p.b-p.a)-.4*Math.abs(c-want);if(sc>bs){bs=sc;best=p}});
+   if(best){end=best.a;nextStart=best.b}else{end=nextStart=want}
+  }
+  segs.push({start:startNext,end:Math.max(end,startNext+.3),text:texts[q]});startNext=nextStart;
+ }
+ return segs;
+}
+var KW={jalan:/\b(motor|mobil|jalan|jalanan|macet|angkot|bus|ojek|becak|sepeda|parkir|bensin|mogok|dorong|perjalanan|kereta|stasiun|terminal|halte|trotoar|tol|helm|knalpot|lampu merah|pom)\b/g,
+sekolah:/\b(sekolah|guru|kelas|pr|ujian|murid|siswa|upacara|kampus|dosen|tugas|belajar|pelajaran|nilai|rapor|sd|smp|sma|osis|bel|seragam)\b/g,
+warung:/\b(warung|beli|bakso|soto|sate|makan|jajan|kopi|teh|harga|bayar|toko|pasar|jual|jualan|dagang|pedagang|kasir|antre|belanja|nasi|gorengan|ngopi|lapar|mie|minimarket)\b/g,
+rumah:/\b(rumah|kamar|ibu|bapak|ayah|nenek|kakek|tidur|bangun|kasur|dapur|mandi|keluarga|adik|kakak|anak|nonton|tetangga|halaman|sofa|pulang)\b/g};
+var MK={kaget:/\b(kaget|tiba-tiba|astaga|ternyata|mendadak|hah|loh|waduh|sumpah|wow|ya ampun|ngeri|serem|hampir)\b|\?!/g,
+sedih:/\b(sedih|nangis|menangis|kecewa|rugi|hilang|lupa|gagal|kesal|marah|capek|rusak|mogok|telat|bangkrut|nyesel|sial|pusing|malu|takut|khawatir|susah|sepi)\b/g};
+function findPlace(t){var best=null,bn=0;Object.keys(KW).forEach(function(k){var m=t.match(KW[k]);if(m&&m.length>bn){bn=m.length;best=k}});return best}
+function ruleScenes(segs){
+ var place='rumah';for(var z=0;z<segs.length;z++){var f=findPlace(segs[z].text.toLowerCase());if(f){place=f;break}}
+ var info=segs.map(function(s){var t=s.text.toLowerCase(),best=findPlace(t);
+  if(best)place=best;
+  var mood='senang',k1=(t.match(MK.kaget)||[]).length,k2=(t.match(MK.sedih)||[]).length;
+  if(k1>=k2&&k1>0)mood='kaget';else if(k2>0)mood='sedih';
+  return{place:place,mood:mood,d:s.end-s.start}});
+ var sc=[],cur=null;
+ info.forEach(function(x,i){
+  if(cur&&cur.place===x.place&&cur.mood===x.mood&&cur.d<5){cur.to=i;cur.d+=x.d}
+  else{cur={from:i,to:i,place:x.place,mood:x.mood,d:x.d};sc.push(cur)}});
+ return sc.map(function(s){return{from:s.from,to:s.to,place:s.place,mood:s.mood,visual:'Tokoh di '+s.place+', ekspresi '+s.mood}});
+}
+function sfxTrack(sr,len,ev){
+ var o=new Float32Array(len),seed=12345;
+ function rnd(){seed=(seed*1664525+1013904223)>>>0;return seed/2147483648-1}
+ function tone(t0,f0,f1,dur,amp){var i0=Math.floor(t0*sr),n=Math.floor(dur*sr),ph=0;for(var i=0;i<n&&i0+i<len;i++){var x=i/n;ph+=2*Math.PI*(f0+(f1-f0)*x)/sr;if(i0+i>=0)o[i0+i]+=Math.sin(ph)*amp*Math.exp(-4*x)*Math.min(1,i/(.01*sr))}}
+ function whoosh(t0){var i0=Math.floor(t0*sr),n=Math.floor(.35*sr),lp=0;for(var i=0;i<n&&i0+i<len;i++){var x=i/n;lp+=(rnd()-lp)*Math.min(.9,.08+.5*Math.sin(Math.PI*x));if(i0+i>=0)o[i0+i]+=lp*.22*Math.sin(Math.PI*x)}}
+ ev.forEach(function(e,j){
+  if(j>0)whoosh(e.t-.1);
+  if(e.mood==='kaget')tone(e.t,400,1200,.18,.18);
+  else if(e.mood==='sedih'){tone(e.t,440,380,.3,.15);tone(e.t+.3,380,300,.4,.15)}
+  else{tone(e.t+.02,880,880,.25,.12);tone(e.t+.12,1320,1320,.3,.1)}
+ });
+ return o;
+}
+function mixSfx(buf,ev){
+ var len=buf.length,ch=buf.numberOfChannels,sf=sfxTrack(buf.sampleRate,len,ev),out=new Float32Array(len);
+ for(var c=0;c<ch;c++){var d=buf.getChannelData(c);for(var i=0;i<len;i++)out[i]+=d[i]/ch}
+ for(var k=0;k<len;k++){var v=out[k]+sf[k];out[k]=v>1?1:v<-1?-1:v}
+ return out;
+}
+//#ENDPURE
+
+function view(){
+ $('steps').textContent='Langkah '+S.step+' dari 6: '+STEPS[S.step-1];
+ var h=S.err?'<div class="err" role="alert">'+esc(S.err)+'</div>':'';
+ if(!S.ok)h+='<div class="warn" role="status">Browser ini belum mendukung render video. Pakai Chrome atau Edge terbaru.</div>';
+ if(S.step<3&&!K.stt&&!K.llm)h+='<div class="card" role="status">Kunci API bersifat opsional. Tanpa kunci: tulis teks ceritamu di langkah suara, adegan disusun otomatis dengan aturan sederhana. Dengan kunci: transkripsi dan adegan oleh AI.</div>';
+ if(S.busy){$('main').innerHTML=h+'<h1>Sebentar…</h1><p role="status">'+esc(S.msg)+'</p><progress></progress><p>Biarkan halaman tetap terbuka.</p>';return bar('')}
+ if(S.step===1){
+  h+='<h1>Pilih gaya</h1><label class="card sel"><input type="radio" name="t" checked> <b>Kampung Mini</b><p>Cerita keseharian dengan tokoh mainan bergaris. Cocok untuk pengalaman pribadi, tips lewat cerita, dan komedi sehari-hari.</p></label>';
+  bar('Lanjut',function(){S.step=2;view()});
+ }else if(S.step===2){
+  h+='<h1>Masukkan suaramu</h1><p>Rekam langsung atau pilih berkas. Panjang 3 detik sampai 5 menit.</p>'
+   +'<div class="card"><button class="sec" onclick="toggleRec()">'+(S.rec?'Selesai merekam':'Mulai merekam')+'</button><p id="timer" role="status"></p></div>'
+   +'<label class="card">Atau pilih berkas suara<input type="file" accept="audio/*" onchange="pick(this.files[0])"></label>'
+   +(S.buf?'<div class="card"><b>'+esc(S.fname)+'</b> · '+mmss(S.buf.duration)+'<audio controls src="'+S.aurl+'"></audio></div>':'')
+   +'<label class="card"><b>Teks ceritamu (gratis, tanpa kunci)</b><p>Tulis atau tempel persis seperti yang kamu ucapkan, satu kalimat per baris atau diakhiri titik. Tips: ketuk ikon mikrofon di keyboard HP untuk mendikte.</p><textarea rows="6" oninput="S.text=this.value;view2()">'+esc(S.text)+'</textarea></label>';
+  var hasT=S.text.trim().length>0;
+  bar(hasT?'Cocokkan teks dengan suara':'Ubah jadi teks (kunci OpenAI)',hasT?doText:doStt,!S.buf||!!S.rec||(!hasT&&!K.stt));
+ }else if(S.step===3){
+  var est=Math.max(1,Math.round(S.buf.duration*(S.fps===60?5.6:2.8)/60));
+  h+='<h1>Periksa subtitle</h1><p>Perbaiki ejaan bila perlu.</p>'+S.segs.map(function(s,i){return '<label class="card">'+mmss(s.start)+'<textarea rows="2" aria-label="Subtitle pukul '+mmss(s.start)+'" oninput="S.segs['+i+'].text=this.value">'+esc(s.text)+'</textarea></label>'}).join('')
+   +'<div class="card"><b>Kecepatan video</b><label><input type="radio" name="f" '+(S.fps===30?'checked':'')+' onchange="S.fps=30;view()"> 30 fps (disarankan)</label><label><input type="radio" name="f" '+(S.fps===60?'checked':'')+' onchange="S.fps=60;view()"> 60 fps (kira-kira dua kali lebih lama)</label><label style="margin-top:8px"><input type="checkbox" '+(S.sfx?'checked':'')+' onchange="S.sfx=this.checked"> Efek suara ringan saat adegan berganti</label><p>Perkiraan render ±'+est+' menit di HP kelas menengah. Layar harus tetap menyala.</p></div><div class="row"><button class="sec" onclick="S.step=2;view()">Kembali ke suara</button></div>';
+  bar('Buat adegan dan video',doScenes);
+ }else if(S.step===5){
+  h+='<h1>Merender video</h1><p id="pm" role="status">Mulai…</p><progress id="pg" max="100" value="0"></progress><p>Biarkan layar menyala dan halaman tetap terbuka. Jangan pindah aplikasi.</p>';bar('');
+ }else if(S.step===6){
+  h+=(S.note?'<div class="warn" role="status">'+esc(S.note)+'</div>':'')+'<h1>Videomu jadi</h1><video controls playsinline src="'+S.url+'"></video><p>Render selesai dalam '+S.took.toFixed(0)+' detik ('+(S.took/S.buf.duration).toFixed(1)+'x durasi video), ukuran '+S.mb.toFixed(1)+' MB.</p><div class="row"><a class="btn" download="cerita.mp4" href="'+S.url+'">Unduh MP4</a></div><div class="row"><button class="sec" onclick="reset()">Mulai dari awal</button></div>'+(K.llm?'':'<p>Tanpa kunci AI, versi baru hanya berganti warna tokoh. Untuk adegan berbeda, isi kunci Anthropic atau ubah teksnya.</p>');
+  bar('Buat versi baru',function(){S.pal=((S.pal||0)+1)%3;doScenes()});
+ }
+ $('main').innerHTML=h;
+}
+function view2(){var h=S.text.trim().length>0;bar(h?'Cocokkan teks dengan suara':'Ubah jadi teks (kunci OpenAI)',h?doText:doStt,!S.buf||!!S.rec||(!h&&!K.stt))}
+function reset(){if(S.url)URL.revokeObjectURL(S.url);if(S.aurl)URL.revokeObjectURL(S.aurl);Object.assign(S,{step:2,buf:null,blob:null,fname:'',aurl:'',segs:[],scenes:[],tl:[],url:'',err:'',note:'',text:''});view()}
+function busy(m){S.busy=true;S.msg=m;view()}
+function prog(p,m){var a=$('pg'),b=$('pm');if(a)a.value=p;if(b)b.textContent=m}
+
+async function setAudio(blob,name){
+ try{
+  if(blob.size>24*1048576)throw new Error('Berkas terlalu besar (maksimal sekitar 24 MB).');
+  var ac=new (window.AudioContext||window.webkitAudioContext)();var buf=await ac.decodeAudioData(await blob.arrayBuffer());ac.close();
+  if(buf.duration<3||buf.duration>300)throw new Error('Durasi harus 3 detik sampai 5 menit. Suaramu '+mmss(buf.duration)+'.');
+  S.blob=blob;S.buf=buf;S.fname=name;S.aurl=URL.createObjectURL(blob);S.err='';
+ }catch(e){S.err=e.message.indexOf('Durasi')===0||e.message.indexOf('Berkas')===0?e.message:'Berkas tidak bisa dibaca sebagai suara.'}
+ view();
+}
+function pick(f){if(f)setAudio(f,f.name)}
+async function toggleRec(){
+ if(S.rec){S.rec.stop();return}
+ try{
+  var st=await navigator.mediaDevices.getUserMedia({audio:true}),mr=new MediaRecorder(st),ch=[],t0=Date.now();S.rec=mr;S.err='';
+  mr.ondataavailable=function(e){ch.push(e.data)};
+  var iv=setInterval(function(){var s=(Date.now()-t0)/1000,el=$('timer');if(el)el.textContent='Merekam '+mmss(s);if(s>=300)mr.stop()},500);
+  mr.onstop=function(){clearInterval(iv);st.getTracks().forEach(function(t){t.stop()});S.rec=null;var ty=mr.mimeType||'audio/webm';setAudio(new Blob(ch,{type:ty}),'rekaman.'+(ty.indexOf('mp4')>=0?'m4a':ty.indexOf('ogg')>=0?'ogg':'webm'))};
+  mr.start();view();
+ }catch(e){S.rec=null;S.err='Mikrofon tidak bisa dipakai. Izinkan akses mikrofon di browser, atau pilih berkas suara.';view()}
+}
+async function doStt(){
+ if(!K.stt){S.err='Isi kunci OpenAI lewat tombol Kunci, atau tulis teks ceritamu di kolom teks.';return view()}
+ S.err='';busy('Mengubah suara jadi teks…');
+ try{
+  var fd=new FormData();fd.append('file',S.blob,S.fname);fd.append('model','whisper-1');fd.append('language','id');fd.append('response_format','verbose_json');fd.append('timestamp_granularities[]','segment');
+  var r=await fetch('https://api.openai.com/v1/audio/transcriptions',{method:'POST',headers:{Authorization:'Bearer '+K.stt},body:fd});
+  if(!r.ok)throw new Error('Transkripsi gagal ('+r.status+'): '+(await r.text()).slice(0,200));
+  var j=await r.json();S.segs=j.segments.map(function(s){return{start:s.start,end:s.end,text:s.text.trim()}}).filter(function(s){return s.text});
+  if(!S.segs.length)throw new Error('Tidak ada ucapan yang terdeteksi.');
+  S.step=3;
+ }catch(e){S.err=e.message}
+ S.busy=false;view();
+}
+function doText(){
+ S.err='';var tx=pieces(S.text);
+ if(!tx.length){S.err='Teks masih kosong.';return view()}
+ S.segs=align(S.buf,tx);S.step=3;view();
+}
+async function llm(fb){
+ var sys='Kamu penulis adegan untuk video cerita keseharian Indonesia bergaya animasi 2D tokoh mainan. Balas HANYA JSON: {"scenes":[{"from":0,"to":1,"place":"rumah","mood":"senang","visual":"deskripsi singkat"}]}. from/to = nomor segmen (inklusif); adegan berurutan, tanpa celah atau tumpang tindih, menutupi semua segmen; tiap adegan 1-3 segmen. place salah satu: rumah, jalan, sekolah, warung. mood salah satu: senang, sedih, kaget. visual dalam bahasa Indonesia, tanpa menyebut waktu.';
+ var msg='Segmen narasi:\n'+S.segs.map(function(s,i){return i+': '+s.text}).join('\n')+(fb?'\n\nPerbaiki kesalahan dari jawaban sebelumnya: '+fb:'');
+ var r=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',headers:{'x-api-key':K.llm,'anthropic-version':'2023-06-01','content-type':'application/json','anthropic-dangerous-direct-browser-access':'true'},body:JSON.stringify({model:'claude-sonnet-5-5',max_tokens:4000,system:sys,messages:[{role:'user',content:msg}]})});
+ if(!r.ok){var e=new Error('Penulisan adegan gagal ('+r.status+'): '+(await r.text()).slice(0,200));e.http=1;throw e}
+ var j=await r.json();return j.content.filter(function(b){return b.type==='text'}).map(function(b){return b.text}).join('');
+}
+async function doScenes(){
+ S.err='';S.note='';S.segs=S.segs.filter(function(s){return s.text.trim()});
+ if(!S.segs.length){S.err='Semua subtitle kosong.';S.step=3;return view()}
+ busy(K.llm?'AI menyusun adegan…':'Menyusun adegan…');var fb='',sc=null,n=S.segs.length,why='';
+ if(K.llm){
+  for(var i=0;i<2&&!sc;i++){
+   try{var o=parseJ(await llm(fb));fb=validate(o.scenes,n);if(!fb)sc=o.scenes}
+   catch(e){if(e.http){why=e.message;break}fb='JSON tidak valid: '+e.message}
+  }
+  if(!sc)S.note='AI belum berhasil ('+(why||fb)+'). Dipakai penyusun adegan sederhana.';
+ }
+ if(!sc)sc=ruleScenes(S.segs);
+ S.scenes=sc;S.busy=false;await doRender();
+}
+async function doRender(){
+ S.step=5;S.err='';view();
+ var fps=S.fps,dur=S.buf.duration,total=Math.ceil(dur*fps),lock=null;
+ S.tl=S.scenes.map(function(s){return{a:S.segs[s.from].start,place:PL.indexOf(s.place)>=0?s.place:'rumah',mood:MD.indexOf(s.mood)>=0?s.mood:'senang'}});
+ try{lock=await navigator.wakeLock.request('screen')}catch(e){}
+ var cv=document.createElement('canvas');cv.width=W;cv.height=H;var c=cv.getContext('2d');
+ try{
+  var MB=await import('https://cdn.jsdelivr.net/npm/mediabunny@1.66.5/dist/bundles/mediabunny.min.mjs');
+  var out=new MB.Output({format:new MB.Mp4OutputFormat(),target:new MB.BufferTarget()});
+  var vs=new MB.CanvasSource(cv,{codec:'avc',bitrate:dur>90?MB.QUALITY_MEDIUM:MB.QUALITY_HIGH});out.addVideoTrack(vs,{frameRate:fps});
+  var as=new MB.AudioBufferSource({codec:'aac',bitrate:MB.QUALITY_HIGH});out.addAudioTrack(as);
+  await out.start();
+  var narr=S.buf;
+  if(S.sfx){var f=mixSfx(S.buf,S.tl.map(function(t){return{t:t.a,mood:t.mood}}));narr=new AudioBuffer({length:f.length,numberOfChannels:1,sampleRate:S.buf.sampleRate});narr.copyToChannel(f,0)}
+  await as.add(narr);as.close();
+  var t0=performance.now();S.t0=t0;
+  for(var i=0;i<total;i++){
+   draw(c,i/fps,dur);await vs.add(i/fps,1/fps);
+   if(i%10===0){var el=(performance.now()-t0)/1000,rate=i/Math.max(el,.001);prog(i/total*100,'Merender '+Math.round(i/total*100)+'%'+(i>30?' · sisa ±'+mmss((total-i)/rate):''));await new Promise(function(f){setTimeout(f,0)})}
+  }
+  vs.close();await out.finalize();S.took=(performance.now()-t0)/1000;S.mb=out.target.buffer.byteLength/1048576;
+  if(S.url)URL.revokeObjectURL(S.url);S.url=URL.createObjectURL(new Blob([out.target.buffer],{type:'video/mp4'}));S.step=6;
+ }catch(e){S.err='Render gagal: '+e.message;S.step=3}
+ if(lock)try{await lock.release()}catch(e){}
+ view();
+}
+view();
+</script>
+</body>
+</html>
